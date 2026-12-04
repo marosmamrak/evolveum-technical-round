@@ -4,6 +4,7 @@ import io.github.marosmamrak.midpointcli.midpoint.MidpointUserDirectory;
 import io.github.marosmamrak.midpointcli.user.ProblemListener;
 import io.github.marosmamrak.midpointcli.user.UserAttribute;
 import io.github.marosmamrak.midpointcli.user.UserDirectory;
+import io.github.marosmamrak.midpointcli.user.UserDirectoryException;
 import java.io.Console;
 import java.util.Map;
 import picocli.CommandLine;
@@ -56,10 +57,15 @@ public final class MidpointCli {
     static CommandLine commandLine(Map<String, String> environment, UserDirectoryFactory userDirectories) {
         return new CommandLine(new MidpointCli(environment, userDirectories))
                 .registerConverter(UserAttribute.class, MidpointCli::userAttribute)
-                .setExecutionExceptionHandler((error, commandLine, parseResult) -> {
-                    commandLine.getErr().println("Error: " + error.getMessage());
-                    return ExitCode.of(error);
-                });
+                .setExecutionExceptionHandler((error, commandLine, parseResult) -> reported(error, commandLine));
+    }
+
+    private static int reported(Exception error, CommandLine commandLine) {
+        commandLine.getErr().println("Error: " + error.getMessage());
+        if (!(error instanceof UserDirectoryException)) {
+            error.printStackTrace(commandLine.getErr());
+        }
+        return ExitCode.of(error);
     }
 
     UserDirectory userDirectory(ProblemListener problems) {

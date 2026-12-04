@@ -1,7 +1,5 @@
 package io.github.marosmamrak.midpointcli.midpoint;
 
-import static io.github.marosmamrak.midpointcli.user.UserAttribute.ADMINISTRATIVE_STATUS;
-
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.marosmamrak.midpointcli.user.User;
 import io.github.marosmamrak.midpointcli.user.UserAttribute;
@@ -11,10 +9,8 @@ import java.util.Map;
 
 final class UserJson {
 
-    private static final String ADMINISTRATIVE_STATUS_PATH = "activation/administrativeStatus";
     private static final String EFFECTIVE_STATUS_PATH = "activation/effectiveStatus";
     private static final String LIFECYCLE_STATE_PATH = "lifecycleState";
-    private static final String ASSUMED_WHEN_NOT_SET = "active";
 
     private UserJson() {
     }
@@ -36,7 +32,7 @@ final class UserJson {
             attributes.put(attribute, text(user, itemPath(attribute)));
         }
         return new User(user.path("oid").asText(), attributes,
-                text(user, LIFECYCLE_STATE_PATH, ASSUMED_WHEN_NOT_SET), text(user, EFFECTIVE_STATUS_PATH));
+                text(user, LIFECYCLE_STATE_PATH), text(user, EFFECTIVE_STATUS_PATH));
     }
 
     private static Map<String, String> replace(String path, String value) {
@@ -46,14 +42,14 @@ final class UserJson {
     }
 
     private static String itemPath(UserAttribute attribute) {
-        return attribute == ADMINISTRATIVE_STATUS ? ADMINISTRATIVE_STATUS_PATH : attribute.attributeName();
+        return switch (attribute) {
+            case NAME, GIVEN_NAME, FAMILY_NAME, FULL_NAME, EMAIL_ADDRESS, TELEPHONE_NUMBER, TITLE, PERSONAL_NUMBER ->
+                    attribute.attributeName();
+            case ADMINISTRATIVE_STATUS -> "activation/administrativeStatus";
+        };
     }
 
     private static String text(JsonNode json, String path) {
-        return text(json, path, "");
-    }
-
-    private static String text(JsonNode json, String path, String valueWhenMissing) {
-        return json.at("/" + path).asText(valueWhenMissing);
+        return json.at("/" + path).asText("");
     }
 }

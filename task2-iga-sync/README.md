@@ -30,6 +30,7 @@ attribute by attribute and may start approvals for each request.
 | 2 | **Connector to API**: B's connector reads A's API | Fast on B's side, but A still pays for every read. Fine only if A offers a bulk export or a change feed. |
 | 3 | **Connector – store – connector** (recommended) | Both sides use their connectors, decoupled in time, schema and network. The cost is one more component and one more copy of the data. |
 | 4 | **Events** through a message broker | Lowest latency, but ordering, duplicates and lost messages still need reconciliation. Good as a later upgrade: the event carries only the `id`, and B re-reads the row ("notify, then pull"). |
+| 5 | **B reads a view of A's repository** | No extra component, but A's internal schema is not a contract: a vendor upgrade can break it, and reading it bypasses A's logic, e.g. which registrations are already validated. |
 
 ## Recommended architecture
 
@@ -53,7 +54,7 @@ flowchart LR
 ```
 
 - **Exchange store:** a dedicated database schema. It belongs to the integration, never to either
-  IGA's own repository; an LDAP directory with a changelog would work too. It has two tables:
+  IGA's own repository (option 5); an LDAP directory with a changelog would work too. It has two tables:
   - `identity`: an immutable `id` that A generates and never reuses, A's attributes, a `status`
     (`active`, `disabled` or `deleted`), and a `last_modified` timestamp that the database sets;
   - `account_info`: B's attributes, keyed by the same `id`.
@@ -127,15 +128,20 @@ transaction committed late. That is one concrete reason why reconciliation is no
     - `unmatched` → `addFocus`;
     - `unlinked` → `link`;
     - `linked` → `synchronize`;
-    - `deleted` → `inactivateFocus`;
     - an uncertain match → `createCorrelationCase`.
-- **The live synchronization task** stores the token of the last processed change and, by default,
-  stops at the first error. A single worker thread preserves the order of changes. Because the rows
-  are state, more worker threads are safe here.
-- **Lifecycle:**
-  - in A, a self-registered user stays `proposed` until validated, and only active users get a row;
-  - a leaver becomes `archived` (a minimal record, no recycled identifiers) rather than being deleted;
-  - in B, the accounts are disabled first and deleted later (delayed delete).
+- **The live synchronization task** stores the token of the last processed change. By default it
+  stops at the first error, so one bad row would hold back everybody's changes. I would set its error
+  handling to `retryLater` for the failing row, with `stopAfter` as a limit, and alert on it. A single
+  worker thread preserves the order of changes; because the rows are state, more worker threads are
+  safe here.
+- **Lifecycle and `status`:**
+  - in A, a self-registered user stays `proposed` until validated; only then does A write a row
+    (`active`). A disabled user becomes `disabled`. A leaver becomes `archived` in A (a minimal record,
+    no recycled identifiers) and a `deleted` tombstone in the store;
+  - in B, an inbound mapping turns `disabled` and `deleted` into a disabled user. A tombstone is still
+    a row, so B sees it as `linked`, not `deleted`. The `deleted` situation (reaction
+    `inactivateFocus`) comes only after the purge, when reconciliation no longer finds the row;
+  - B disables the accounts first and deletes them later (delayed delete).
 - **LDAP instead of a database:** the bundled LDAP connector needs a Sun-style changelog, because
   `modifyTimestamp` is "inherently inefficient and unreliable".
 - **Events:** asynchronous (messaging) inbound resources are "not intended for production use" yet.
@@ -154,8 +160,9 @@ transaction committed late. That is one concrete reason why reconciliation is no
 - Synchronization situations and reactions:
   https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/situations/ and
   https://docs.evolveum.com/midpoint/reference/support-4.11/resources/resource-configuration/schema-handling/synchronization/
-- Live synchronization task:
-  https://docs.evolveum.com/midpoint/reference/support-4.11/tasks/synchronization-tasks/live-synchronization/
+- Live synchronization task and its error handling:
+  https://docs.evolveum.com/midpoint/reference/support-4.11/tasks/synchronization-tasks/live-synchronization/ and
+  https://docs.evolveum.com/midpoint/reference/support-4.11/tasks/activities/error-handling/
 - Object lifecycle: https://docs.evolveum.com/midpoint/reference/support-4.11/concepts/object-lifecycle/
 - Delayed delete:
   https://docs.evolveum.com/midpoint/reference/support-4.11/resources/resource-configuration/schema-handling/activation/

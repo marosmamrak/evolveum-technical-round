@@ -37,7 +37,7 @@ telephoneNumber       +39 6 8687797
 title
 personalNumber        1
 administrativeStatus  enabled
-lifecycleState        active
+lifecycleState        (not set: active)
 effectiveStatus       enabled
 oid                   6054d4f2-c245-453e-991f-024c0ea398f1
 ```
@@ -48,11 +48,13 @@ mpuser update leonardo --set administrativeStatus=disabled
 mpuser update leonardo --set administrativeStatus=     # remove the override; validity and lifecycle decide again
 ```
 
-`update` prints every changed attribute as `"before" -> "after"`, where "after" is what midPoint
-stored, read back after the change. A value that differs from the requested one is marked
-`(not as requested: ...)`. A strong mapping in the object template may override the requested value
-(a normal mapping yields to an explicit change), and an approval policy rule may suspend the operation.
-midPoint still answers HTTP 204 then, and the change waits in an approval case.
+`update` prints `"before" -> "after"` for each requested attribute, where "after" is what midPoint
+stored, read back after the change. A stored value that differs from the requested one is marked
+`(differs from the requested value)`. A strong mapping in the object template may override the
+requested value (a normal mapping yields to an explicit change), and an approval policy rule may
+suspend the operation. midPoint still answers HTTP 204 then, and the change waits in an approval case.
+Values that midPoint changed on its own, such as a `fullName` computed by the template or the
+`effectiveStatus`, are printed too, marked `(not requested)`.
 
 Exit codes: `0` success, `1` error, `2` invalid command line, `3` user not found, `4` wrong
 credentials or not authorized, `5` midPoint completed the operation only in part (HTTP 250).
@@ -88,7 +90,8 @@ How the SOLID principles show:
   - `ExitCode`: the exit codes;
   - `MidpointCli`: the composition root (options, credentials, wiring).
 - **Open/closed:** a new command is a new `UserCommand` subclass plus one entry in `subcommands`. A new
-  top-level, single-valued attribute is a new `UserAttribute` constant.
+  single-valued attribute is a new `UserAttribute` constant; the exhaustive `switch` in `UserJson` then
+  fails to compile until the constant has its midPoint item path.
 - **Liskov substitution:** any `UserDirectory` that keeps the contract works with the commands. The
   contract: `get` throws `UserNotFound`, and an empty value removes the attribute. `UpdateCommandTest`
   substitutes an in-memory one.
@@ -109,6 +112,7 @@ How the SOLID principles show:
 | JDK `HttpClient` + Jackson tree model | No framework for three calls; reading only the needed items does not break across midPoint versions | midPoint Java client library (partial, JAXB-based), Spring `RestClient` |
 | Free-text search: `contains` over `name`, `fullName` (`[polyStringNorm]`) and `emailAddress` (`[stringIgnoreCase]`) | One request, ignores case and diacritics, works on every installation | `. fullText` (indexed, but full-text search is disabled by default), one option per attribute, raw MQL `--query` |
 | A user is found by search, also by OID (`. inOid (...)`); the name match is `=[polyStringNorm]` | REST addresses objects only by OID, so a username needs a search anyway; one code path then serves both. On HTTP 240/250 search still returns the objects, while `GET /users/{oid}` returns an OperationResult instead. The normalized name is unique in midPoint, so the match is case-insensitive yet unambiguous | `GET /users/{oid}` |
+| `search --limit` from 1 to 1000, default 50; one user more is requested to tell "more users match" | A bounded request for midPoint and for the terminal; a lookup tool needs no paging | Paging with `--offset` |
 | User input is always quoted in MQL | `search 'x" or name startsWith "'` finds nothing instead of everything (checked on the demo) | String concatenation |
 | One `PATCH` with a `replace` delta per attribute, through the model (no `raw` option) | Sends only what changes: one model operation in which midPoint applies its mappings, policy rules and authorizations, and no lost update of other attributes | `PUT` of the whole object; `ninja`, which "bypasses the model component" (no authorizations, no audit) |
 | The result is read back after `update` | A strong mapping may override a value, and an approval may suspend the change | Trust the values sent |
@@ -120,11 +124,12 @@ How the SOLID principles show:
 
 ## Testing
 
-- `MidpointCliTest` (3 tests) runs the CLI against WireMock stubs that use the demo's response shapes.
-  The tests check the search filter, its quoting and paging, the PATCH body, the before/after
-  output and HTTP 250 → exit 5.
-- `UpdateCommandTest` (1 test) runs a command with an in-memory `UserDirectory`: an unknown user gives
-  exit 3 and nothing is updated.
+- `MidpointCliTest` (4 tests, one parameterized) runs the CLI against WireMock stubs that use the
+  demo's response shapes: the search filter, its quoting and paging, the PATCH body, the before/after
+  output, and how HTTP 250, 401, 403, 409 and 500 become exit codes and messages.
+- `UpdateCommandTest` (2 tests) runs `update` with an in-memory `UserDirectory` that changes values the
+  way strong mappings do. A value stored differently and a value midPoint recomputed are both shown;
+  an unknown user gives exit 3, and nothing is updated.
 - `search` and `get` were also run against the demo, with read requests only (the demo is shared).
 - `update` was run against a local midPoint 4.11.0 in Docker (the same version and revision as the
   demo, from Evolveum's official docker-compose) on a test user created for it:

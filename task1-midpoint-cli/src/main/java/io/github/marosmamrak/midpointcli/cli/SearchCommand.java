@@ -14,8 +14,8 @@ final class SearchCommand extends UserCommand {
     @Parameters(arity = "0..1", defaultValue = "", paramLabel = "TEXT")
     private String text;
 
-    @Option(names = "--limit", paramLabel = "COUNT", defaultValue = "50", converter = PositiveNumber.class,
-            description = "Maximum users to list (default: ${DEFAULT-VALUE}).")
+    @Option(names = "--limit", paramLabel = "COUNT", defaultValue = "50", converter = LimitInRange.class,
+            description = "Maximum users to list, 1 to 1000 (default: ${DEFAULT-VALUE}).")
     private int limit;
 
     @Override
@@ -23,15 +23,18 @@ final class SearchCommand extends UserCommand {
         printer.printTable(users.search(text, limit));
     }
 
-    private static final class PositiveNumber implements ITypeConverter<Integer> {
+    private static final class LimitInRange implements ITypeConverter<Integer> {
+
+        private static final int MIN = 1;
+        private static final int MAX = 1000;
 
         @Override
         public Integer convert(String value) {
-            int number = Integer.parseInt(value);
-            if (number < 1) {
-                throw new TypeConversionException("'%s' is not a positive number".formatted(value));
+            int limit = Integer.parseInt(value);
+            if (limit < MIN || limit > MAX) {
+                throw new TypeConversionException("'%s' is not between %d and %d".formatted(value, MIN, MAX));
             }
-            return number;
+            return limit;
         }
     }
 }

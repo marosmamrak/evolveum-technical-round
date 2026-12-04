@@ -25,6 +25,8 @@ import java.io.StringWriter;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import picocli.CommandLine;
 
 @WireMockTest
@@ -61,8 +63,8 @@ class MidpointCliTest {
 
         assertThat(mpuser.execute("search", "Da \"Vinci", "--limit", "1")).isZero();
 
-        assertThat(out.toString()).contains("leonardo", "Leonardo da Vinci", "enabled", "More users match")
-                .doesNotContain("raphael");
+        assertThat(out.toString()).contains("leonardo", "Leonardo da Vinci", "enabled").doesNotContain("raphael");
+        assertThat(err.toString()).contains("More users match");
         verify(postRequestedFor(urlEqualTo(SEARCH))
                 .withBasicAuth(new BasicCredentials("administrator", "secret"))
                 .withRequestBody(matchingJsonPath("$.query.filter.text",
@@ -78,15 +80,17 @@ class MidpointCliTest {
         stubFor(post(SEARCH).withRequestBody(containing("inOid"))
                 .willReturn(okJson(users(LEONARDO_AFTER))));
 
-        assertThat(mpuser.execute("update", "Leonardo", "--set", "administrativeStatus=disabled", "--set", "title="))
+        assertThat(mpuser.execute("update", "Leonardo", "--set", "administrativeStatus=DISABLED", "--set", "title="))
                 .isZero();
 
         verify(patchRequestedFor(urlEqualTo(LEONARDO))
                 .withRequestBody(equalToJson("""
                         {"objectModification": {"itemDelta": [
-                            {"modificationType": "replace", "path": "activation/administrativeStatus", "value": "disabled"},
+                            {"modificationType": "replace", "path": "activation/administrativeStatus", "value": "DISABLED"},
                             {"modificationType": "replace", "path": "title"}]}}""", true, false)));
-        assertThat(out.toString()).contains("\"\" -> \"disabled\"", "\"Painter\" -> \"\"");
+        assertThat(out.toString())
+                .contains("\"\" -> \"disabled\"", "\"Painter\" -> \"\"", "effectiveStatus       \"enabled\" -> \"disabled\" (not requested)")
+                .doesNotContain("differs from the requested value");
     }
 
     @Test
@@ -99,6 +103,22 @@ class MidpointCliTest {
                 .isEqualTo(ExitCode.PARTIAL_ERROR);
 
         assertThat(err.toString()).contains("HTTP 250", "Provisioning to LDAP failed");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            401 | 4 | midPoint did not accept the username or password (HTTP 401).
+            403 | 4 | The midPoint user is not authorized for this operation (HTTP 403).
+            409 | 1 | midPoint refused the change: a conflicting object or a policy violation (HTTP 409).
+            500 | 1 | midPoint returned HTTP 500.
+            """)
+    void httpErrorsBecomeAnExitCodeAndAMessageForTheAdministrator(int status, int exitCode, String message) {
+        stubFor(post(SEARCH).willReturn(jsonResponse("""
+                {"object": {"status": "fatal_error", "message": "Details from midPoint"}}""", status)));
+
+        assertThat(mpuser.execute("get", "leonardo")).isEqualTo(exitCode);
+
+        assertThat(err.toString()).contains("Error: " + message + " Details from midPoint");
     }
 
     private static String users(String... users) {

@@ -17,7 +17,7 @@ abstract class UserCommand implements Callable<Integer> {
     @Override
     public final Integer call() {
         ProblemReport problems = new ProblemReport(spec.commandLine().getErr());
-        run(mpuser.userDirectory(problems), new UserPrinter(spec.commandLine().getOut()));
+        run(mpuser.userDirectory(problems), new UserPrinter(spec.commandLine().getOut(), spec.commandLine().getErr()));
         return problems.exitCode();
     }
 

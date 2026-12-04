@@ -4,7 +4,7 @@
 
 The server-owned values in the payload (`id`, `meta`) are copied from the examples in the SCIM
 specification. So the request is most likely built from a sample instead of from the user's data.
-My plan:
+I assume that our solution is midPoint with a ConnId SCIM connector. My plan:
 
 1. Confirm it with a capture of a real request.
 2. Find the layer that inserts the sample and remove it.
@@ -31,11 +31,19 @@ our side either way.
 Only the person is different: Barbara Jensen became Dwight Schrute. Also, `meta.location` ends with
 a literal "...".
 
-- The dates match the RFC to the millisecond, so this is not a clock, time-zone or format problem.
-- If the request comes from a template, other values may be template data too. For example, the
-  phone number would be the same for every user.
-- The literal "..." means someone edited the payload in the ticket by hand, or even pasted it from
-  documentation. So the template is hypothesis number one until we see a real capture.
+- If the payload is a real capture, the dates match the RFC to the millisecond, so this is not a
+  clock, time-zone or format problem, and the phone number would be the same for every user too.
+- The literal "..." means someone edited the payload by hand, or pasted it from documentation. Until
+  a real capture confirms it, I keep these hypotheses, most likely first:
+  1. a template or sample in the connector or its configuration (the payload points here);
+  2. an outbound mapping that fills `meta` from the user's own data, e.g. when the midPoint user was
+     created, or the hire date: long-standing employees would get old dates. It needs `meta` to be
+     creatable (section 4);
+  3. the connector sends back the `meta` it read from the server (read, modify, write back). That
+     fits updates rather than creates, so I would ask whether updates fail too;
+  4. a conversion bug: seconds read as milliseconds, a default epoch, a time zone.
+
+  The layer table in section 4 tells them apart.
 
 What the specification says:
 
@@ -78,14 +86,14 @@ midPoint itself narrows the search:
   UID: the SCIMREST framework maps "UID ← SCIM id".
 
 So `id` cannot come from a midPoint mapping. `meta` can come from one only if the connector schema, or
-a `limitations` override in the resource, wrongly makes it creatable. That makes the connector the prime suspect. To confirm, create one
-test user in a test environment and check each layer:
+a `limitations` override in the resource, wrongly makes it creatable. That makes the connector the
+prime suspect. To confirm, create one test user in a test environment and check each layer:
 
 | Layer | How to look | If the sample values are there |
 |-------|-------------|--------------------------------|
 | midPoint | Preview changes or a simulation: the account attributes midPoint computes | An outbound mapping with constants, e.g. left over from testing |
 | midPoint → connector | Loggers `org.identityconnectors.framework.api.operations` and `...spi.operations` at `TRACE` (midPoint docs: *Troubleshooting connectors*) log `CreateApiOp` with every attribute | The connector schema exposes `meta` as creatable |
-| Connector → HTTP | The connector's HTTP logging, or a proxy in front of a mock SCIM server (WireMock) | The connector writes them itself: a request template, or a serializer of the whole object. In a connector built on midPoint's SCIMREST framework (since 4.11, still under development), look at hand-written request bodies (`request { body { … } }`) and serialization customizations. If the connector came from midPoint 4.11's connector generator, which "generates connector definitions and scripts based on the documentation", its create script may simply copy the RFC example |
+| Connector → HTTP | The connector's HTTP logging, or a proxy in front of a mock SCIM server (WireMock) | The connector writes them itself: a request template, or a serializer of the whole object. In a connector built on midPoint's SCIMREST framework (since 4.11, still under development): hand-written request bodies (`request { body { … } }`), serialization customizations, and scripts from the 4.11 connector generator, which may have copied the RFC example |
 | Network | Compare our request with what the customer received | A gateway or proxy rewrites the body |
 
 ## 5. Fix
@@ -115,7 +123,8 @@ test user in a test environment and check each layer:
     treats it as a communication error. It keeps the operation pending and retries it, resending the
     bad payload until the fix.
 - After the fix:
-  - recompute the affected users: that evaluates their accounts again and creates the missing ones;
+  - recompute the affected users, found through the failed operations on this resource in the audit
+    log: that evaluates their accounts again and creates the missing ones;
   - then reconcile the SCIM resource. Reconciliation finishes unfinished operations, lists the
     customer's accounts and removes shadows that have no account behind them. That also finds
     accounts created earlier with sample data.
