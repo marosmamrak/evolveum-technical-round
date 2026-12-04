@@ -1,0 +1,146 @@
+# Task 2 – Synchronizing data between two IGA systems
+
+## In short
+
+Neither IGA should call the other's API to synchronize. I would put a small, passive **exchange store**
+between them and let each IGA reach it through its own connectors: IGA A *provisions* into it, and
+IGA B *synchronizes* from it. Both then work on the path they are optimized for (trusted
+configuration, relaxed checks, their own pace and parallelism). No bulk traffic goes through an API
+that checks access rights per attribute and evaluates policies per operation.
+
+- **Direction:** A → B carries the identities. A narrow B → A back-channel carries the few attributes
+  B owns (account name, assigned e-mail, provisioning status). Every attribute has exactly one owner.
+- **Timing:** live synchronization polls the store every few minutes; a scheduled reconciliation is the
+  safety net.
+- **API:** only for interactive work, e.g. a manager requesting a role in B.
+
+## Assumptions to confirm
+
+- Both IGAs are really needed. One IGA doing both jobs is the cheapest integration.
+- A owns the identity and the personal data; B owns the accounts in the target systems.
+- Up to hundreds of thousands of identities, minutes of latency are fine, and registrations come in peaks.
+- The two IGAs may come from different vendors; the examples use midPoint 4.11.
+- A may sit in another network zone, so neither IGA should accept connections from the other.
+
+## Options
+
+| # | Option | Assessment |
+|---|--------|------------|
+| 1 | **API to API**: A calls B's REST or SCIM API on each change, or B polls A's API | Immediate, but every call pays for authorization per attribute and for policy evaluation, and may start approvals. Even SCIM `/Bulk` (optional) only saves round trips; each operation in it is still evaluated. |
+| 2 | **Connector to API**: B's connector reads A's API | Fast on B's side, but A still pays for every read. Fine only if A offers a bulk export or a change feed. |
+| 3 | **Connector – store – connector** (recommended) | Both sides use their connectors, decoupled in time, schema and network. The cost is one more component and one more copy of the data. |
+| 4 | **Events** through a message broker | Lowest latency, but ordering, duplicates and lost messages still need reconciliation. Good as a later upgrade: the event carries only the `id`, and B re-reads the row ("notify, then pull"). |
+
+## Recommended architecture
+
+```mermaid
+flowchart LR
+    subgraph A["IGA A: registration"]
+        AU[Identities]
+    end
+    subgraph S["Exchange store: dedicated database schema"]
+        ID[("identity<br/>written by A")]
+        AI[("account_info<br/>written by B")]
+    end
+    subgraph B["IGA B: integration and provisioning"]
+        BU[Identities]
+    end
+    AU -- "provisioning<br/>outbound connector" --> ID
+    ID -- "live synchronization + reconciliation<br/>inbound connector" --> BU
+    BU -- "provisioning" --> AI
+    AI -- "live synchronization + reconciliation" --> AU
+    BU -- "provisioning" --> T[Target systems]
+```
+
+- **Exchange store:** a dedicated database schema. It belongs to the integration, never to either
+  IGA's own repository; an LDAP directory with a changelog would work too. It has two tables:
+  - `identity`: an immutable `id` that A generates and never reuses, A's attributes, a `status`
+    (`active`, `disabled` or `deleted`), and a `last_modified` timestamp that the database sets;
+  - `account_info`: B's attributes, keyed by the same `id`.
+- **A → store:** for A, the store is an ordinary target system. Outbound mappings write the row; A's
+  provisioning retries, and queues the changes while the store is down.
+- **Store → B:** for B, the store is an authoritative source, like an HR system:
+  - live synchronization picks up rows with a newer `last_modified`, correlates them by `id`, and
+    updates the identity through inbound mappings; B then provisions to the target systems as usual;
+  - reconciliation compares the complete state and repairs what live synchronization missed.
+    midPoint's documentation says live synchronization "cannot be made 100% reliable" and calls
+    reconciliation the "safety net".
+- **B → store → A:** the same pattern in reverse, limited to `account_info`.
+
+**State, not messages.** B always reads the latest row, so duplicates and ordering do not matter, and
+reconciliation has the complete state to compare. Polling by timestamp can still skip a row whose
+transaction committed late. That is one concrete reason why reconciliation is not optional.
+
+**Deletes are tombstones.** Polling cannot see a row that no longer exists. A deletion therefore sets
+`status = deleted` and clears the personal columns, and the row is purged after a retention period. B
+then disables the accounts and later deletes them according to its own policy.
+
+## Cross-cutting concerns
+
+- **Ownership and loops:**
+  - database grants let each side write only its own table, so nothing echoes back;
+  - inside B, A's attributes are read-only (in midPoint: strong inbound mappings plus authorizations).
+    Otherwise an edit in B is overwritten at the next synchronization.
+- **Correlation:**
+  - correlate on the immutable `id` only; the username and the e-mail change;
+  - an unknown `id` is a new registration, and B creates the identity;
+  - only the initial load matches on other attributes. An uncertain match goes to an operator (in
+    midPoint, a correlation case), never to an automatic merge.
+- **Policies are evaluated once, where they belong:**
+  - registration approval happens in A, before the row is written;
+  - A sends facts (registrant type, organization, status), not roles. B derives birthright access from
+    them (in midPoint: object template, role autoassignment), so the role model, separation of duties
+    and their approvals stay in B.
+- **No passwords in the store:** use SSO, or B sends an activation link.
+- **Security:** a least-privilege technical account per side, TLS, and only the attributes B needs
+  (GDPR). Both IGAs and the database keep an audit trail.
+- **Initial load and peaks:** start live synchronization before the bulk import, or reconcile once after
+  it. The store absorbs registration peaks while B pulls at its own pace.
+- **Monitoring:**
+  - synchronization lag;
+  - errors per run;
+  - differences repaired per reconciliation. A rising count means live synchronization is losing
+    changes.
+
+## SOLID at the architecture level
+
+- **Single responsibility:** A registers, B provisions, the store carries the data, and the connectors
+  translate.
+- **Open/closed:** a new consumer adds a connector to the store. A and B do not change, as long as it
+  needs only the published columns.
+- **Dependency inversion:** A and B depend on the store's schema, an agreed and versioned contract, not
+  on each other's API. Either IGA can be replaced, even with another vendor's product, as long as the
+  new one keeps the schema.
+
+## If B (or both) is midPoint 4.11
+
+- **Connectors:**
+  - the bundled DatabaseTable connector supports live synchronization "using last modification
+    timestamps";
+  - the bundled LDAP connector supports a Sun-style changelog, or `modifyTimestamp`, which the
+    documentation calls "inherently inefficient and unreliable".
+- **One mechanism:** import, live synchronization and reconciliation use "the same interfaces and
+  business logic ... no matter what mechanism discovered the change".
+- **Events:** asynchronous (messaging) inbound resources are "not intended for production use" yet,
+  hence events only later.
+- **midPoint on both sides:**
+  - no bundled connector talks to another midPoint (bundled are LDAP, Active Directory, CSV and
+    DatabaseTable);
+  - midPoint 4.11 has REST but no SCIM server;
+  - option 2 would therefore mean building a connector, e.g. on the SCIMREST framework, which is "still
+    under development".
+
+## Sources
+
+- Synchronization flavors (live synchronization, reconciliation):
+  https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/flavors/
+- Correlation: https://docs.evolveum.com/midpoint/reference/support-4.11/correlation/
+- Asynchronous (messaging) inbound resources:
+  https://docs.evolveum.com/midpoint/reference/support-4.11/resources/asynchronous/inbound/
+- DatabaseTable connector:
+  https://docs.evolveum.com/connectors/connectors/org.identityconnectors.databasetable.DatabaseTableConnector/
+- LDAP connector: https://docs.evolveum.com/connectors/connectors/com.evolveum.polygon.connector.ldap.LdapConnector/
+- Bundled connectors: https://docs.evolveum.com/support/bundled-support/
+- midPoint interfaces: https://docs.evolveum.com/midpoint/reference/support-4.11/interfaces/
+- SCIMREST connector framework: https://docs.evolveum.com/connectors/scimrest-framework/
+- SCIM bulk operations: RFC 7644, section 3.7, https://www.rfc-editor.org/rfc/rfc7644#section-3.7
