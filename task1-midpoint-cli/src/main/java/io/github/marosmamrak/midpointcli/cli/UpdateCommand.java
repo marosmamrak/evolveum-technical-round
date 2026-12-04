@@ -11,8 +11,8 @@ import picocli.CommandLine.Parameters;
 
 @Command(name = "update", description = {
         "Change basic attributes of one user and show each value before and after.",
-        "administrativeStatus (enabled, disabled) overrides the status midPoint computes;"
-                + " an empty value removes the override."})
+        "administrativeStatus (enabled, disabled) is the administrator's override of the validity dates;"
+                + " a lifecycleState that is not active still wins. An empty value removes the override."})
 final class UpdateCommand extends UserCommand {
 
     @Parameters(paramLabel = "USER", description = "Username or OID.")

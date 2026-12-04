@@ -16,7 +16,7 @@ final class UserPrinter {
     private static final String DETAIL = "%-21s %s%n";
     private static final String CHANGE = "%-21s \"%s\" -> \"%s\"%n";
     private static final String CHANGE_NOT_AS_REQUESTED =
-            "%-21s \"%s\" -> \"%s\" (not as requested: changed by a policy or waiting for approval)%n";
+            "%-21s \"%s\" -> \"%s\" (not as requested: set by a strong mapping, or waiting for approval)%n";
 
     private final PrintWriter out;
 
@@ -37,6 +37,7 @@ final class UserPrinter {
         for (UserAttribute attribute : UserAttribute.values()) {
             out.printf(DETAIL, attribute.attributeName(), user.value(attribute));
         }
+        out.printf(DETAIL, "lifecycleState", user.lifecycleState());
         out.printf(DETAIL, "effectiveStatus", user.effectiveStatus());
         out.printf(DETAIL, "oid", user.oid());
     }

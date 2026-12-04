@@ -4,9 +4,9 @@
 
 Neither IGA should call the other's API to synchronize. I would put a small, passive **exchange store**
 between them and let each IGA reach it through its own connectors: IGA A *provisions* into it, and
-IGA B *synchronizes* from it. Both then work on the path they are optimized for (trusted
-configuration, relaxed checks, their own pace and parallelism). No bulk traffic goes through an API
-that checks access rights per attribute and evaluates policies per operation.
+IGA B *synchronizes* from it. Each side then runs a preconfigured, trusted process at its own pace,
+with its own parallelism. No bulk traffic goes through an API that authorizes an untrusted caller
+attribute by attribute and may start approvals for each request.
 
 - **Direction:** A → B carries the identities. A narrow B → A back-channel carries the few attributes
   B owns (account name, assigned e-mail, provisioning status). Every attribute has exactly one owner.
@@ -57,8 +57,8 @@ flowchart LR
   - `identity`: an immutable `id` that A generates and never reuses, A's attributes, a `status`
     (`active`, `disabled` or `deleted`), and a `last_modified` timestamp that the database sets;
   - `account_info`: B's attributes, keyed by the same `id`.
-- **A → store:** for A, the store is an ordinary target system. Outbound mappings write the row; A's
-  provisioning retries, and queues the changes while the store is down.
+- **A → store:** for A, the store is an ordinary target system. Outbound mappings write the row. When
+  the store is down, A's provisioning keeps the failed writes as pending operations and retries them.
 - **Store → B:** for B, the store is an authoritative source, like an HR system:
   - live synchronization picks up rows with a newer `last_modified`, correlates them by `id`, and
     updates the identity through inbound mappings; B then provisions to the target systems as usual;
@@ -72,8 +72,7 @@ reconciliation has the complete state to compare. Polling by timestamp can still
 transaction committed late. That is one concrete reason why reconciliation is not optional.
 
 **Deletes are tombstones.** Polling cannot see a row that no longer exists. A deletion therefore sets
-`status = deleted` and clears the personal columns, and the row is purged after a retention period. B
-then disables the accounts and later deletes them according to its own policy.
+`status = deleted` and clears the personal columns, and the row is purged after a retention period.
 
 ## Cross-cutting concerns
 
@@ -82,25 +81,22 @@ then disables the accounts and later deletes them according to its own policy.
   - inside B, A's attributes are read-only (in midPoint: strong inbound mappings plus authorizations).
     Otherwise an edit in B is overwritten at the next synchronization.
 - **Correlation:**
-  - correlate on the immutable `id` only; the username and the e-mail change;
-  - an unknown `id` is a new registration, and B creates the identity;
-  - only the initial load matches on other attributes. An uncertain match goes to an operator (in
-    midPoint, a correlation case), never to an automatic merge.
+  - only on the immutable `id`; the username and the e-mail change;
+  - an unknown `id` is a new registration;
+  - only the initial load matches on other attributes, and an uncertain match goes to an operator,
+    never to an automatic merge.
 - **Policies are evaluated once, where they belong:**
   - registration approval happens in A, before the row is written;
   - A sends facts (registrant type, organization, status), not roles. B derives birthright access from
     them (in midPoint: object template, role autoassignment), so the role model, separation of duties
     and their approvals stay in B.
 - **No passwords in the store:** use SSO, or B sends an activation link.
-- **Security:** a least-privilege technical account per side, TLS, and only the attributes B needs
-  (GDPR). Both IGAs and the database keep an audit trail.
+- **Security:** a least-privilege technical account per side, TLS, only the attributes B needs (GDPR),
+  and an audit trail.
 - **Initial load and peaks:** start live synchronization before the bulk import, or reconcile once after
   it. The store absorbs registration peaks while B pulls at its own pace.
-- **Monitoring:**
-  - synchronization lag;
-  - errors per run;
-  - differences repaired per reconciliation. A rising count means live synchronization is losing
-    changes.
+- **Monitoring:** synchronization lag, errors per run, and differences repaired per reconciliation (a
+  rising count means live synchronization is losing changes).
 
 ## SOLID at the architecture level
 
@@ -114,18 +110,38 @@ then disables the accounts and later deletes them according to its own policy.
 
 ## If B (or both) is midPoint 4.11
 
-- **Connectors:**
+- **Why the connector path is cheaper:**
+  - the same rules still apply. midPoint "is using the same interfaces and business logic to handle the
+    changes, no matter what mechanism discovered the change", so a synchronized row still passes the
+    inbound mappings, the object template and the policy rules;
+  - the synchronization task runs under its owner's trusted authorizations, not those of an untrusted
+    caller checked request by request;
+  - approvals start only from the explicit (primary) changes of a request. Values computed from a
+    synchronized row are not primary changes, so they start no assignment approvals;
+  - the task processes changes in parallel worker threads.
+- **The store as a resource in B:**
   - the bundled DatabaseTable connector supports live synchronization "using last modification
-    timestamps";
-  - the bundled LDAP connector supports a Sun-style changelog, or `modifyTimestamp`, which the
-    documentation calls "inherently inefficient and unreliable".
-- **One mechanism:** import, live synchronization and reconciliation use "the same interfaces and
-  business logic ... no matter what mechanism discovered the change".
-- **Events:** asynchronous (messaging) inbound resources are "not intended for production use" yet,
-  hence events only later.
+    timestamps" (`changeLogColumn` = `last_modified`);
+  - a correlator on `id`. Correlation "takes place before the regular inbound mappings are evaluated";
+  - the reactions:
+    - `unmatched` → `addFocus`;
+    - `unlinked` → `link`;
+    - `linked` → `synchronize`;
+    - `deleted` → `inactivateFocus`;
+    - an uncertain match → `createCorrelationCase`.
+- **The live synchronization task** stores the token of the last processed change and, by default,
+  stops at the first error. A single worker thread preserves the order of changes. Because the rows
+  are state, more worker threads are safe here.
+- **Lifecycle:**
+  - in A, a self-registered user stays `proposed` until validated, and only active users get a row;
+  - a leaver becomes `archived` (a minimal record, no recycled identifiers) rather than being deleted;
+  - in B, the accounts are disabled first and deleted later (delayed delete).
+- **LDAP instead of a database:** the bundled LDAP connector needs a Sun-style changelog, because
+  `modifyTimestamp` is "inherently inefficient and unreliable".
+- **Events:** asynchronous (messaging) inbound resources are "not intended for production use" yet.
 - **midPoint on both sides:**
-  - no bundled connector talks to another midPoint (bundled are LDAP, Active Directory, CSV and
-    DatabaseTable);
+  - no bundled connector talks to another midPoint (the bundled ones are LDAP, Active Directory, CSV
+    and DatabaseTable);
   - midPoint 4.11 has REST but no SCIM server;
   - option 2 would therefore mean building a connector, e.g. on the SCIMREST framework, which is "still
     under development".
@@ -135,6 +151,17 @@ then disables the accounts and later deletes them according to its own policy.
 - Synchronization flavors (live synchronization, reconciliation):
   https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/flavors/
 - Correlation: https://docs.evolveum.com/midpoint/reference/support-4.11/correlation/
+- Synchronization situations and reactions:
+  https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/situations/ and
+  https://docs.evolveum.com/midpoint/reference/support-4.11/resources/resource-configuration/schema-handling/synchronization/
+- Live synchronization task:
+  https://docs.evolveum.com/midpoint/reference/support-4.11/tasks/synchronization-tasks/live-synchronization/
+- Object lifecycle: https://docs.evolveum.com/midpoint/reference/support-4.11/concepts/object-lifecycle/
+- Delayed delete:
+  https://docs.evolveum.com/midpoint/reference/support-4.11/resources/resource-configuration/schema-handling/activation/
+- Pending operations: https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/consistency/
+- Approvals from primary changes only (source):
+  https://github.com/Evolveum/midpoint/blob/support-4.11/model/workflow-impl/src/main/java/com/evolveum/midpoint/wf/impl/processors/primary/PrimaryChangeProcessor.java
 - Asynchronous (messaging) inbound resources:
   https://docs.evolveum.com/midpoint/reference/support-4.11/resources/asynchronous/inbound/
 - DatabaseTable connector:

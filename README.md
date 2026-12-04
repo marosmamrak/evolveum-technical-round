@@ -12,7 +12,7 @@ and alternatives are written down next to each solution so they can be discussed
 
 ## Quick start (task 1)
 
-Requires Java 25+ (recommended for midPoint 4.11) and Maven 3.9+.
+Requires Java 25+ (the current LTS) and Maven 3.9+.
 
 ```bash
 cd task1-midpoint-cli

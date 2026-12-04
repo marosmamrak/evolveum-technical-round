@@ -71,20 +71,21 @@ values, and `mutability` errors are defined for PUT and PATCH, not for create.
 
 midPoint itself narrows the search:
 
-- midPoint refuses to send an attribute that the connector schema marks as not creatable
-  ("Attempt to add shadow with non-creatable attribute").
-- ConnId refuses a UID on create ("Parameter 'createAttributes' contains a uid."), and the SCIM `id`
-  is the UID.
+- midPoint refuses to send an attribute that the resource schema marks as not creatable ("Attempt to
+  add shadow with non-creatable attribute"). The flags come from the connector and can be refined by
+  `limitations` in the resource's `schemaHandling`.
+- ConnId refuses a UID on create ("Parameter 'createAttributes' contains a uid."). The SCIM `id` is the
+  UID: the SCIMREST framework maps "UID ← SCIM id".
 
-So `id` cannot come from a midPoint mapping. `meta` can come from one only if the connector schema
-wrongly marks it as creatable. That makes the connector the prime suspect. To confirm, create one
+So `id` cannot come from a midPoint mapping. `meta` can come from one only if the connector schema, or
+a `limitations` override in the resource, wrongly makes it creatable. That makes the connector the prime suspect. To confirm, create one
 test user in a test environment and check each layer:
 
 | Layer | How to look | If the sample values are there |
 |-------|-------------|--------------------------------|
 | midPoint | Preview changes or a simulation: the account attributes midPoint computes | An outbound mapping with constants, e.g. left over from testing |
 | midPoint → connector | Loggers `org.identityconnectors.framework.api.operations` and `...spi.operations` at `TRACE` (midPoint docs: *Troubleshooting connectors*) log `CreateApiOp` with every attribute | The connector schema exposes `meta` as creatable |
-| Connector → HTTP | The connector's HTTP logging, or a proxy in front of a mock SCIM server (WireMock) | The connector writes them itself: a request template, or a serializer of the whole object. In a connector built on midPoint's SCIMREST framework (since 4.11, still under development), look at hand-written request bodies (`request { body { … } }`) and serialization customizations |
+| Connector → HTTP | The connector's HTTP logging, or a proxy in front of a mock SCIM server (WireMock) | The connector writes them itself: a request template, or a serializer of the whole object. In a connector built on midPoint's SCIMREST framework (since 4.11, still under development), look at hand-written request bodies (`request { body { … } }`) and serialization customizations. If the connector came from midPoint 4.11's connector generator, which "generates connector definitions and scripts based on the documentation", its create script may simply copy the RFC example |
 | Network | Compare our request with what the customer received | A gateway or proxy rewrites the body |
 
 ## 5. Fix
@@ -107,9 +108,17 @@ test user in a test environment and check each layer:
 
 ## 6. Clean up and communicate
 
-- If midPoint retries pending operations before the fix, the retries only resend the bad payload.
-  After the fix, recompute the affected users: that evaluates their accounts again and creates the
-  missing ones. Check the accounts created earlier for sample data.
+- Whether midPoint retries depends on how the connector reports the customer's HTTP 400:
+  - reported as `InvalidAttributeValueException`, it becomes a fatal schema error, with no pending
+    operation and no retry;
+  - reported as `ConnectorIOException`, `RetryableException` or `OperationTimeoutException`, midPoint
+    treats it as a communication error. It keeps the operation pending and retries it, resending the
+    bad payload until the fix.
+- After the fix:
+  - recompute the affected users: that evaluates their accounts again and creates the missing ones;
+  - then reconcile the SCIM resource. Reconciliation finishes unfinished operations, lists the
+    customer's accounts and removes shadows that have no account behind them. That also finds
+    accounts created earlier with sample data.
 - Check other customers and resources that use the same connector version or template.
 - Tell the customer the root cause and the fix plan, with a neutral note on the specification. Then
   run a short post-mortem on why the tests did not catch it.
@@ -117,6 +126,12 @@ test user in a test environment and check each layer:
 ## Sources
 
 - RFC 7643 §2.2, §3.1, §7, §8.2 and RFC 7644 §3.1, §3.3, §3.4.1, §3.5.1, §3.12 (rfc-editor.org text).
-- midPoint 4.11 docs *Troubleshooting connectors* and *Simulations*.
-- midPoint source `AccessChecker` (branch `support-4.11`) and ConnId `CreateImpl`.
-- SCIMREST framework docs (schema discovery, create).
+- midPoint 4.11 docs:
+  - troubleshooting connectors: https://docs.evolveum.com/midpoint/reference/support-4.11/diag/troubleshooting/connectors/
+  - simulations: https://docs.evolveum.com/midpoint/reference/support-4.11/simulation/
+  - consistency and pending operations: https://docs.evolveum.com/midpoint/reference/support-4.11/synchronization/consistency/
+  - recompute and reconciliation: https://docs.evolveum.com/midpoint/reference/support-4.11/tasks/recompute-task/
+  - the 4.11 connector generator: https://docs.evolveum.com/midpoint/release/4.11.0/
+- midPoint source (branch `support-4.11`): `AccessChecker`, and `ConnIdUtil` (how ConnId exceptions map
+  to midPoint errors); ConnId `CreateImpl`.
+- SCIMREST framework, schema discovery: https://docs.evolveum.com/connectors/scimrest-framework/develop/scim/schema-discovery/

@@ -28,6 +28,7 @@ final class MidpointRestClient {
     private static final int PARTIAL_ERROR = 250;
     private static final int UNAUTHORIZED = 401;
     private static final int FORBIDDEN = 403;
+    private static final int CONFLICT = 409;
     private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(10);
 
     private final HttpClient http = HttpClient.newBuilder()
@@ -88,6 +89,8 @@ final class MidpointRestClient {
                     withMessage("midPoint did not accept the username or password (HTTP 401).", message));
             case FORBIDDEN -> throw new AccessDenied(
                     withMessage("The midPoint user is not authorized for this operation (HTTP 403).", message));
+            case CONFLICT -> throw new UserDirectoryException(withMessage(
+                    "midPoint refused the change: a conflicting object or a policy violation (HTTP 409).", message));
             default -> throw new UserDirectoryException(withMessage(
                     "midPoint returned HTTP " + response.statusCode() + ".", redirectHintOr(response, message)));
         }

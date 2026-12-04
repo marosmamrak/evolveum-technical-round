@@ -4,7 +4,7 @@ Find midPoint users and change their basic attributes through the midPoint REST 
 
 ## Build and run
 
-Java 25 and Maven 3.9+ (`.sdkmanrc` pins Java 25 for SDKMAN users).
+Java 25 (the current LTS) and Maven 3.9+ (`.sdkmanrc` pins Java 25 for SDKMAN users).
 
 ```bash
 mvn verify                                    # tests + target/mpuser.jar
@@ -37,6 +37,7 @@ telephoneNumber       +39 6 8687797
 title
 personalNumber        1
 administrativeStatus  enabled
+lifecycleState        active
 effectiveStatus       enabled
 oid                   6054d4f2-c245-453e-991f-024c0ea398f1
 ```
@@ -44,16 +45,29 @@ oid                   6054d4f2-c245-453e-991f-024c0ea398f1
 ```bash
 mpuser update leonardo --set emailAddress=leo@example.com --set title=Painter
 mpuser update leonardo --set administrativeStatus=disabled
-mpuser update leonardo --set administrativeStatus=     # remove the override, midPoint computes the status again
+mpuser update leonardo --set administrativeStatus=     # remove the override; validity and lifecycle decide again
 ```
 
 `update` prints every changed attribute as `"before" -> "after"`, where "after" is what midPoint
 stored, read back after the change. A value that differs from the requested one is marked
-`(not as requested: ...)`, because an object template may change it, or an approval may postpone the
-change (midPoint still answers HTTP 204).
+`(not as requested: ...)`. A strong mapping in the object template may override the requested value
+(a normal mapping yields to an explicit change), and an approval policy rule may suspend the operation.
+midPoint still answers HTTP 204 then, and the change waits in an approval case.
 
 Exit codes: `0` success, `1` error, `2` invalid command line, `3` user not found, `4` wrong
 credentials or not authorized, `5` midPoint completed the operation only in part (HTTP 250).
+
+## midPoint account
+
+The CLI acts as the administrator who logs in, so midPoint enforces that person's authorizations. A
+superuser can do everything. A delegated administrator needs:
+- the REST service authorizations `authorization-rest-3#searchObjects` and `#modifyObject`, which are
+  "necessary, but not sufficient";
+- the model authorizations `authorization-model-3#read` on users, and `#modify` limited to the nine
+  items, in the request and the execution phase.
+
+midPoint removes the items a user may not read from search results, so an empty value may also mean
+"not readable". A missing authorization is HTTP 403 (exit 4).
 
 ## Code structure
 
@@ -90,15 +104,15 @@ How the SOLID principles show:
 
 | Decision | Why | Alternatives |
 |----------|-----|--------------|
-| Java 25 | The demo runs midPoint 4.11.0, for which the [system requirements](https://docs.evolveum.com/midpoint/get-started/install/system-requirements/#java-requirements) recommend Java 25 | Java 21 (still supported by 4.11) |
+| Java 25 | The current LTS. It is also what midPoint 4.11 [recommends](https://docs.evolveum.com/midpoint/get-started/install/system-requirements/#java-requirements) for the server; the CLI itself only talks HTTP | Java 21 |
 | picocli subcommands | Scriptable, generated help and validation (e.g. unknown attribute names) | Interactive menu, Spring Shell |
 | JDK `HttpClient` + Jackson tree model | No framework for three calls; reading only the needed items does not break across midPoint versions | midPoint Java client library (partial, JAXB-based), Spring `RestClient` |
-| Free-text search: `contains` over `name`, `fullName` (`[polyStringNorm]`) and `emailAddress` (`[stringIgnoreCase]`) | One request, ignores case and diacritics | One option per attribute, raw MQL `--query` |
-| A user is found by search, also by OID (`. inOid (...)`); the name match is `=[polyStringNorm]` | One code path. On HTTP 240/250 search still returns the objects, while `GET /users/{oid}` returns an OperationResult instead. The normalized name is unique in midPoint, so the match is case-insensitive yet unambiguous | `GET /users/{oid}` |
+| Free-text search: `contains` over `name`, `fullName` (`[polyStringNorm]`) and `emailAddress` (`[stringIgnoreCase]`) | One request, ignores case and diacritics, works on every installation | `. fullText` (indexed, but full-text search is disabled by default), one option per attribute, raw MQL `--query` |
+| A user is found by search, also by OID (`. inOid (...)`); the name match is `=[polyStringNorm]` | REST addresses objects only by OID, so a username needs a search anyway; one code path then serves both. On HTTP 240/250 search still returns the objects, while `GET /users/{oid}` returns an OperationResult instead. The normalized name is unique in midPoint, so the match is case-insensitive yet unambiguous | `GET /users/{oid}` |
 | User input is always quoted in MQL | `search 'x" or name startsWith "'` finds nothing instead of everything (checked on the demo) | String concatenation |
-| One `PATCH` with a `replace` delta per attribute | Sends only what changes: one model operation in which midPoint applies its policies and mappings, and no lost update of other attributes | `PUT` of the whole object |
-| The result is read back after `update` | Object templates or mappings may change the values, and an approval may postpone the change | Trust the values sent |
-| `administrativeStatus` is presented as an override | In midPoint it overrides the computed status and is usually unset; `effectiveStatus` is what is in force | Plain enabled/disabled field |
+| One `PATCH` with a `replace` delta per attribute, through the model (no `raw` option) | Sends only what changes: one model operation in which midPoint applies its mappings, policy rules and authorizations, and no lost update of other attributes | `PUT` of the whole object; `ninja`, which "bypasses the model component" (no authorizations, no audit) |
+| The result is read back after `update` | A strong mapping may override a value, and an approval may suspend the change | Trust the values sent |
+| `administrativeStatus` is presented as an override | In midPoint it overrides the validity dates and is usually unset. `effectiveStatus` is what is in force: it combines `administrativeStatus`, validity and `lifecycleState` (a state that is not active wins; no state means active) | Plain enabled/disabled field |
 | HTTP 240 → warning, exit 0; HTTP 250 → warning, exit 5 | midPoint documents both as success with a problem: 240 = an error midPoint fixed, 250 = only some changes were executed | Hard error (loses data), plain success (hides failed provisioning) |
 | Password from `MIDPOINT_PASSWORD` or a prompt without echo; Basic auth sent preemptively; redirects not followed | No password in shell history or the process list; one request instead of two; credentials never go to another host. A redirect is reported with its target (usually a `--url` without `/midpoint`) | `--password VALUE` |
 | 10 s connect timeout, no request timeout | An unreachable host fails fast. An update that provisions to target systems may be slow, and a timeout would report a failure for a change midPoint still completes | A request timeout |
@@ -123,4 +137,5 @@ How the SOLID principles show:
 - midPoint itself rejects invalid values with readable messages, so the CLI does not duplicate the checks:
   - `administrativeStatus=disable` → HTTP 500 "Cannot find enum value for string 'disable'";
   - an empty `name` → HTTP 500 "No name in the new object";
-  - an existing name → HTTP 409 "Found conflicting existing object".
+  - an existing name → HTTP 409 "Found conflicting existing object". midPoint also answers 409 for a policy
+    violation (for example, an enforced separation of duties) and for a concurrency conflict.

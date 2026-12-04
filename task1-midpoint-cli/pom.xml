@@ -102,7 +102,7 @@
                             <rules>
                                 <requireJavaVersion>
                                     <version>[25,)</version>
-                                    <message>Java 25+ is required, as recommended for midPoint 4.11 (see .sdkmanrc or set JAVA_HOME).</message>
+                                    <message>Java 25+ is required (see .sdkmanrc or set JAVA_HOME).</message>
                                 </requireJavaVersion>
                                 <requireMavenVersion>
                                     <version>[3.9,)</version>

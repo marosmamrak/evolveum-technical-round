@@ -2,7 +2,7 @@ package io.github.marosmamrak.midpointcli.user;
 
 import java.util.Map;
 
-public record User(String oid, Map<UserAttribute, String> attributes, String effectiveStatus) {
+public record User(String oid, Map<UserAttribute, String> attributes, String lifecycleState, String effectiveStatus) {
 
     public User {
         attributes = Map.copyOf(attributes);
