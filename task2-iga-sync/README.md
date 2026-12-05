@@ -46,8 +46,8 @@ flowchart LR
     subgraph B["IGA B: integration and provisioning"]
         BU[Identities]
     end
-    AU -- "provisioning<br/>outbound connector" --> ID
-    ID -- "live synchronization + reconciliation<br/>inbound connector" --> BU
+    AU -- "provisioning" --> ID
+    ID -- "live synchronization + reconciliation" --> BU
     BU -- "provisioning" --> AI
     AI -- "live synchronization + reconciliation" --> AU
     BU -- "provisioning" --> T[Target systems]
@@ -72,8 +72,9 @@ flowchart LR
 reconciliation has the complete state to compare. Polling by timestamp can still skip a row whose
 transaction committed late. That is one concrete reason why reconciliation is not optional.
 
-**Deletes are tombstones.** Polling cannot see a row that no longer exists. A deletion therefore sets
-`status = deleted` and clears the personal columns, and the row is purged after a retention period.
+**Deletes are tombstones.** Polling cannot see a row that no longer exists. A deletion therefore only
+sets `status = deleted` (emptied columns would empty B's user through its inbound mappings), and the
+row is purged after a retention period.
 
 **Why it holds up.** A and B depend on the store's schema, an agreed and versioned contract, not on
 each other's API, so either IGA can be replaced, even by another vendor's product (dependency
@@ -84,7 +85,7 @@ connectors translate. A new consumer is one more connector to the store, and A a
 ## Cross-cutting concerns
 
 - **Ownership and loops:**
-  - database grants let each side write only its own table, so nothing echoes back;
+  - database grants let each side write only its own table, so every column has one writer;
   - inside B, A's attributes are read-only (in midPoint: strong inbound mappings plus authorizations).
     Otherwise an edit in B is overwritten at the next synchronization.
 - **Correlation:**
@@ -120,12 +121,13 @@ connectors translate. A new consumer is one more connector to the store, and A a
 - **The store as a resource in B:**
   - the bundled DatabaseTable connector supports live synchronization "using last modification
     timestamps" (`changeLogColumn` = `last_modified`);
-  - a correlator on `id`. Correlation "takes place before the regular inbound mappings are evaluated";
+  - a correlator on `id`, which an inbound mapping stores in the user (e.g. an extension property);
+    midPoint evaluates that mapping before correlation and the other inbound mappings after it;
   - the reactions:
     - `unmatched` → `addFocus`;
     - `unlinked` → `link`;
     - `linked` → `synchronize`;
-    - an uncertain match → `createCorrelationCase`.
+    - `disputed` (an uncertain match) → `createCorrelationCase`.
 - **The live synchronization task** stores the token of the last processed change. By default it
   stops at the first error, so one bad row would hold back everybody's changes. I would set its error
   handling to `retryLater` for the failing row, with `stopAfter` as a limit, and alert on it. A single

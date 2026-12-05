@@ -2,9 +2,11 @@
 
 ## In short
 
-The server-owned values in the payload (`id`, `meta`) are copied from the examples in the SCIM
-specification. So the request is most likely built from a sample instead of from the user's data.
-I assume that our solution is midPoint with a ConnId SCIM connector. My plan:
+Our create request carries `id` and `meta`, which only the server may set (`id` "MUST NOT be
+specified by the client"): that is our defect whatever the dates are. The values point to the cause:
+they match the examples in the SCIM specification to the millisecond, so the request is most likely
+built from a sample instead of from the user's data. I assume that our solution is midPoint with a
+ConnId SCIM connector. My plan:
 
 1. Confirm it with a capture of a real request.
 2. Find the layer that inserts the sample and remove it.
@@ -108,7 +110,8 @@ prime suspect. To confirm, create one test user in a test environment and check 
   "readable only".
 - Add tests:
   - one that serializes a create request and asserts there is no `id` and no `meta`;
-  - a contract test against a strict mock server that rejects them.
+  - a contract test against a strict mock server that rejects them;
+  - before release, one request against the customer's test endpoint.
 
   A mock that quietly ignores `meta`, as the spec says it should, may be why our tests passed.
 - If the cause is configuration, ship a configuration fix before a connector release. Asking the
@@ -120,14 +123,16 @@ prime suspect. To confirm, create one test user in a test environment and check 
   - reported as `InvalidAttributeValueException`, it becomes a fatal schema error, with no pending
     operation and no retry;
   - reported as `ConnectorIOException`, `RetryableException` or `OperationTimeoutException`, midPoint
-    treats it as a communication error. It keeps the operation pending and retries it, resending the
-    bad payload until the fix.
+    treats it as a communication error. It keeps the operation pending and resends the bad payload
+    when the shadow is refreshed (a shadow refresh task or reconciliation), by default up to 3 times,
+    30 minutes apart.
 - After the fix:
   - recompute the affected users, found through the failed operations on this resource in the audit
     log: that evaluates their accounts again and creates the missing ones;
   - then reconcile the SCIM resource. Reconciliation finishes unfinished operations, lists the
-    customer's accounts and removes shadows that have no account behind them. That also finds
-    accounts created earlier with sample data.
+    customer's accounts and removes shadows that have no account behind them. It corrects only
+    values that strong outbound mappings enforce, so accounts created earlier with sample data are
+    found by a search on the customer's side, e.g. for the sample phone number.
 - Check other customers and resources that use the same connector version or template.
 - Tell the customer the root cause and the fix plan, with a neutral note on the specification. Then
   run a short post-mortem on why the tests did not catch it.

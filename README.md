@@ -28,7 +28,8 @@ java -jar target/mpuser.jar search leo  # prompts for the password (or set MIDPO
 - The midPoint live demo is shared with other people, so only read requests were sent to it, apart
   from creating a throwaway test user, which the demo rejected (see task 1, Testing). Changes
   were tested on a local midPoint 4.11.0 (Evolveum's official Docker image, same version as the demo).
-- No wrong-password tests against `administrator` on the demo (3 failures lock the account for
-  15 minutes for everyone); authentication errors are tested with a username that does not exist.
+- No wrong-password tests against `administrator` on the demo (midPoint's default security policy
+  locks the account for 15 minutes after 3 failures, for everyone); authentication errors are tested
+  with a username that does not exist.
 - Facts about midPoint and SCIM are checked against the documentation (midPoint docs 4.11,
   RFC 7643 / RFC 7644) or against the demo, and the source is noted.

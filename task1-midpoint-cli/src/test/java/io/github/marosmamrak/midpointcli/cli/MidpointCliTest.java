@@ -89,7 +89,8 @@ class MidpointCliTest {
                             {"modificationType": "replace", "path": "activation/administrativeStatus", "value": "DISABLED"},
                             {"modificationType": "replace", "path": "title"}]}}""", true, false)));
         assertThat(out.toString())
-                .contains("\"\" -> \"disabled\"", "\"Painter\" -> \"\"", "effectiveStatus       \"enabled\" -> \"disabled\" (not requested)")
+                .contains("\"\" -> \"disabled\"", "\"Painter\" -> \"\"",
+                        "effectiveStatus       \"enabled\" -> \"disabled\" (not requested)")
                 .doesNotContain("differs from the requested value");
     }
 

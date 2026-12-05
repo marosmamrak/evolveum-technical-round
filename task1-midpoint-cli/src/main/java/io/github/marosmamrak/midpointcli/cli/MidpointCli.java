@@ -7,6 +7,7 @@ import io.github.marosmamrak.midpointcli.user.UserDirectory;
 import io.github.marosmamrak.midpointcli.user.UserDirectoryException;
 import java.io.Console;
 import java.util.Map;
+import java.util.regex.Pattern;
 import picocli.CommandLine;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Model.CommandSpec;
@@ -29,6 +30,8 @@ import picocli.CommandLine.TypeConversionException;
             ExitCode.ACCESS_DENIED + ":Wrong credentials or not authorized",
             ExitCode.PARTIAL_ERROR + ":midPoint completed the operation only in part (HTTP 250)"})
 public final class MidpointCli {
+
+    private static final Pattern HTTP_URL = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
 
     private final Map<String, String> environment;
     private final UserDirectoryFactory userDirectories;
@@ -69,9 +72,18 @@ public final class MidpointCli {
     }
 
     UserDirectory userDirectory(ProblemListener problems) {
-        String url = optionOrEnvironment(urlOption, "--url", "MIDPOINT_URL");
+        String url = midpointUrl();
         String username = optionOrEnvironment(usernameOption, "--user", "MIDPOINT_USER");
         return userDirectories.create(url, username, password(username), problems);
+    }
+
+    private String midpointUrl() {
+        String url = optionOrEnvironment(urlOption, "--url", "MIDPOINT_URL");
+        if (!HTTP_URL.matcher(url).matches()) {
+            throw usageError("The midPoint URL must start with http:// or https://, "
+                    + "e.g. https://demo.evolveum.com/midpoint");
+        }
+        return url;
     }
 
     private static UserAttribute userAttribute(String attributeName) {

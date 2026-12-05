@@ -7,11 +7,12 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 import picocli.CommandLine.TypeConversionException;
 
-@Command(name = "search",
-        description = "List users whose username, full name or e-mail contains TEXT, ignoring case and diacritics.")
+@Command(name = "search", description =
+        "List users whose username, full name or e-mail contains TEXT, ignoring case (and diacritics in names).")
 final class SearchCommand extends UserCommand {
 
-    @Parameters(arity = "0..1", defaultValue = "", paramLabel = "TEXT")
+    @Parameters(arity = "0..1", defaultValue = "", paramLabel = "TEXT",
+            description = "Text to look for; without it, all users are listed.")
     private String text;
 
     @Option(names = "--limit", paramLabel = "COUNT", defaultValue = "50", converter = LimitInRange.class,
