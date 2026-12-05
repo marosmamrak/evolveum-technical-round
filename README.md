@@ -65,9 +65,10 @@ Four steps take you to a first search on the midPoint live demo.
 
 Two rules protect the demo, which other people share; a third keeps the facts checked.
 
-- **Only read requests to the demo.** The demo rejected the one exception, a throwaway test user
-  ([task 1, Testing](task1-midpoint-cli/README.md#testing)). Changes were tested on a local
-  midPoint 4.11.0 (Evolveum's official Docker image, same version as the demo).
+- **Only read requests to the demo,** with one exception: a temporary test user, created for one
+  `update` and deleted right after it ([task 1, Testing](task1-midpoint-cli/README.md#testing)). All
+  other changes were tested on a local midPoint 4.11.0 (Evolveum's official Docker image, same version
+  as the demo).
 - **No wrong-password tests against `administrator` on the demo.** midPoint's default security
   policy locks the account for 15 minutes after 3 failures, for everyone. Wrong passwords were
   tested on the local midPoint only.

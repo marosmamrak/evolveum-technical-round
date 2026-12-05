@@ -195,7 +195,7 @@ The CLI was tested in four steps, from automated tests to midPoint's own checks.
 
 **2. Manual tests on the local midPoint.** `update` was run against a local midPoint 4.11.0 in Docker
 (the same version and revision as the demo, from Evolveum's official docker-compose) on a test user
-created for it. Step 3 explains why not on the demo. It covered:
+created for it. Step 3 repeats one `update` on the demo. It covered:
 - several attributes in one PATCH;
 - an empty value removes the attribute;
 - `administrativeStatus=disabled` makes `effectiveStatus` disabled, and removing the override makes it enabled again;
@@ -203,13 +203,24 @@ created for it. Step 3 explains why not on the demo. It covered:
 - error paths: an unknown user (exit 3), a wrong password (exit 4), a `--url` without `/midpoint`
   (the redirect is reported), an unreachable host, and `--limit 0` (exit 2).
 
-**3. Reads only on the demo.** `search` and `get` were also run against the demo, with read requests only
-(the demo is shared). `update` could not be tried on the demo on a user of its own: creating any user there
-fails with HTTP 400. The cause is the demo's *Default User Template*: it computes `fullName` with a
-Groovy-style script that names no language, and in 4.11.0 "MEL replaced Groovy as the default scripting
-language" (release notes 4.11.0). With that template on the local midPoint, `update` works for users that
-have a `fullName` (all 34 demo users do). Only removing `fullName` fails: midPoint rejects the whole change
-with HTTP 400, and the CLI reports it with exit 1.
+**3. On the demo: reads, and one `update` on a user of its own.** `search` and `get` were run against
+the demo with read requests (the demo is shared). The sample users were never changed. `update` was run
+once, on a temporary user created for the test and deleted right after it:
+
+```
+$ mpuser update mpuser-cli-test-1206 --set title=Tester --set emailAddress=cli.test@example.com --set administrativeStatus=disabled
+emailAddress          "" -> "cli.test@example.com"
+title                 "" -> "Tester"
+administrativeStatus  "" -> "disabled"
+effectiveStatus       "enabled" -> "disabled" (not requested)
+```
+
+The temporary user needed a `fullName`: without one, creating a user on the demo fails with HTTP 400.
+The cause is the demo's *Default User Template*: it computes `fullName` with a Groovy-style script that
+names no language, and in 4.11.0 "MEL replaced Groovy as the default scripting language" (release notes
+4.11.0). It is a weak mapping, so it is used only when `fullName` is empty. So `update` works for every
+user that has a `fullName` (all 34 demo users do). Removing `fullName` fails (tried with that template on
+the local midPoint): midPoint rejects the whole change with HTTP 400, and the CLI reports it with exit 1.
 
 **4. What midPoint itself rejects.** On the local midPoint, invalid values were rejected with readable
 messages, so the CLI does not duplicate the checks:
