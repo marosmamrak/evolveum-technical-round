@@ -14,9 +14,10 @@ final class UserPrinter {
 
     private static final String TABLE_ROW = "%-16s %-9s %-34s %s%n";
     private static final String DETAIL = "%-21s %s%n";
-    private static final String CHANGE = "%-21s \"%s\" -> \"%s\"%n";
-    private static final String CHANGE_NOT_AS_REQUESTED = "%-21s \"%s\" -> \"%s\" (differs from the requested value)%n";
-    private static final String CHANGE_NOT_REQUESTED = "%-21s \"%s\" -> \"%s\" (not requested)%n";
+    private static final String CHANGE = "%-21s \"%s\" -> \"%s\"%s%n";
+    private static final String AS_REQUESTED = "";
+    private static final String NOT_AS_REQUESTED = " (differs from the requested value)";
+    private static final String NOT_REQUESTED = " (not requested)";
     private static final String LIFECYCLE_STATE_NOT_SET = "(not set: active)";
 
     private final PrintWriter out;
@@ -50,14 +51,12 @@ final class UserPrinter {
             String oldValue = before.value(attribute);
             String newValue = after.value(attribute);
             if (requestedValues.containsKey(attribute)) {
-                String format = attribute.sameValue(newValue, requestedValues.get(attribute))
-                        ? CHANGE : CHANGE_NOT_AS_REQUESTED;
-                out.printf(format, attribute.attributeName(), oldValue, newValue);
+                printRequestedChange(attribute, requestedValues.get(attribute), oldValue, newValue);
             } else {
                 printIfChanged(attribute.attributeName(), oldValue, newValue);
             }
         }
-        printIfChanged("lifecycleState", before.lifecycleState(), after.lifecycleState());
+        printIfChanged("lifecycleState", shownLifecycleState(before), shownLifecycleState(after));
         printIfChanged("effectiveStatus", before.effectiveStatus(), after.effectiveStatus());
     }
 
@@ -65,9 +64,18 @@ final class UserPrinter {
         return user.lifecycleState().isEmpty() ? LIFECYCLE_STATE_NOT_SET : user.lifecycleState();
     }
 
+    private void printRequestedChange(UserAttribute attribute, String requested, String oldValue, String newValue) {
+        String note = attribute.sameValue(newValue, requested) ? AS_REQUESTED : NOT_AS_REQUESTED;
+        printChange(attribute.attributeName(), oldValue, newValue, note);
+    }
+
     private void printIfChanged(String item, String oldValue, String newValue) {
         if (!oldValue.equals(newValue)) {
-            out.printf(CHANGE_NOT_REQUESTED, item, oldValue, newValue);
+            printChange(item, oldValue, newValue, NOT_REQUESTED);
         }
+    }
+
+    private void printChange(String item, String oldValue, String newValue, String note) {
+        out.printf(CHANGE, item, oldValue, newValue, note);
     }
 }

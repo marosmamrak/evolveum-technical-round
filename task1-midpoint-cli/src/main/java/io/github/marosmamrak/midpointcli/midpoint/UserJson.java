@@ -3,6 +3,7 @@ package io.github.marosmamrak.midpointcli.midpoint;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.github.marosmamrak.midpointcli.user.User;
 import io.github.marosmamrak.midpointcli.user.UserAttribute;
+import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -20,25 +21,25 @@ final class UserJson {
     }
 
     static Map<String, Object> modification(Map<UserAttribute, String> newValues) {
-        List<Map<String, String>> itemDeltas = newValues.entrySet().stream()
-                .map(newValue -> replace(itemPath(newValue.getKey()), newValue.getValue()))
-                .toList();
+        List<Map<String, String>> itemDeltas = new ArrayList<>();
+        newValues.forEach((attribute, newValue) -> itemDeltas.add(replace(attribute, newValue)));
         return Map.of("objectModification", Map.of("itemDelta", itemDeltas));
     }
 
-    private static User user(JsonNode user) {
+    private static User user(JsonNode userJson) {
         Map<UserAttribute, String> attributes = new EnumMap<>(UserAttribute.class);
         for (UserAttribute attribute : UserAttribute.values()) {
-            attributes.put(attribute, text(user, itemPath(attribute)));
+            attributes.put(attribute, text(userJson, itemPath(attribute)));
         }
-        return new User(user.path("oid").asText(), attributes,
-                text(user, LIFECYCLE_STATE_PATH), text(user, EFFECTIVE_STATUS_PATH));
+        return new User(userJson.path("oid").asText(), attributes,
+                text(userJson, LIFECYCLE_STATE_PATH), text(userJson, EFFECTIVE_STATUS_PATH));
     }
 
-    private static Map<String, String> replace(String path, String value) {
-        return value.isEmpty()
+    private static Map<String, String> replace(UserAttribute attribute, String newValue) {
+        String path = itemPath(attribute);
+        return newValue.isEmpty()
                 ? Map.of("modificationType", "replace", "path", path)
-                : Map.of("modificationType", "replace", "path", path, "value", value);
+                : Map.of("modificationType", "replace", "path", path, "value", newValue);
     }
 
     private static String itemPath(UserAttribute attribute) {

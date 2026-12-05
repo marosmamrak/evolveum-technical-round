@@ -24,8 +24,9 @@ public final class MidpointUserDirectory implements UserDirectory {
 
     @Override
     public SearchResult search(String text, int limit) {
-        List<User> users = query(UserQuery.containing(text, limit + 1));
-        return new SearchResult(users.stream().limit(limit).toList(), users.size() > limit);
+        List<User> found = query(UserQuery.containing(text, limit + 1));
+        boolean moreUsersMatch = found.size() > limit;
+        return new SearchResult(found.stream().limit(limit).toList(), moreUsersMatch);
     }
 
     @Override

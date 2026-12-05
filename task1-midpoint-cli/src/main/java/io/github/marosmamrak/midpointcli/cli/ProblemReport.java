@@ -16,7 +16,9 @@ final class ProblemReport implements ProblemListener {
     @Override
     public void onProblem(Problem problem, String message) {
         err.println("Warning: " + message);
-        partialError |= problem == Problem.PARTIAL_ERROR;
+        if (problem == Problem.PARTIAL_ERROR) {
+            partialError = true;
+        }
     }
 
     int exitCode() {

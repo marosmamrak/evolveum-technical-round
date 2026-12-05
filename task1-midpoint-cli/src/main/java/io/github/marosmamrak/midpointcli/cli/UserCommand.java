@@ -2,6 +2,7 @@ package io.github.marosmamrak.midpointcli.cli;
 
 import io.github.marosmamrak.midpointcli.user.UserDirectory;
 import java.util.concurrent.Callable;
+import picocli.CommandLine;
 import picocli.CommandLine.Model.CommandSpec;
 import picocli.CommandLine.ParentCommand;
 import picocli.CommandLine.Spec;
@@ -16,8 +17,10 @@ abstract class UserCommand implements Callable<Integer> {
 
     @Override
     public final Integer call() {
-        ProblemReport problems = new ProblemReport(spec.commandLine().getErr());
-        run(mpuser.userDirectory(problems), new UserPrinter(spec.commandLine().getOut(), spec.commandLine().getErr()));
+        CommandLine commandLine = spec.commandLine();
+        ProblemReport problems = new ProblemReport(commandLine.getErr());
+        UserDirectory users = mpuser.userDirectory(problems);
+        run(users, new UserPrinter(commandLine.getOut(), commandLine.getErr()));
         return problems.exitCode();
     }
 

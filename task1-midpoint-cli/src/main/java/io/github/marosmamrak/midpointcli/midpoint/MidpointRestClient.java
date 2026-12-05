@@ -41,8 +41,8 @@ final class MidpointRestClient {
     private final ProblemListener problems;
 
     MidpointRestClient(String midpointUrl, String username, String password, ProblemListener problems) {
-        this.restApi = URI.create(midpointUrl.replaceAll("/+$", "") + "/ws/rest/");
-        this.authorization = "Basic " + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(UTF_8));
+        this.restApi = URI.create(withoutTrailingSlashes(midpointUrl) + "/ws/rest/");
+        this.authorization = basicAuthorization(username, password);
         this.problems = problems;
     }
 
@@ -61,19 +61,22 @@ final class MidpointRestClient {
 
     private JsonNode send(String method, String path, Object body) {
         try {
-            HttpRequest request = HttpRequest.newBuilder(restApi.resolve(path))
-                    .header("Authorization", authorization)
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .method(method, BodyPublishers.ofString(json.writeValueAsString(body)))
-                    .build();
-            return checked(http.send(request, BodyHandlers.ofString()));
+            return checked(http.send(request(method, path, body), BodyHandlers.ofString()));
         } catch (IOException e) {
             throw new UserDirectoryException("Cannot reach midPoint at " + restApi + ": " + e, e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new UserDirectoryException("Interrupted while waiting for midPoint", e);
         }
+    }
+
+    private HttpRequest request(String method, String path, Object body) throws JsonProcessingException {
+        return HttpRequest.newBuilder(restApi.resolve(path))
+                .header("Authorization", authorization)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .method(method, BodyPublishers.ofString(json.writeValueAsString(body)))
+                .build();
     }
 
     private JsonNode checked(HttpResponse<String> response) {
@@ -113,5 +116,13 @@ final class MidpointRestClient {
         } catch (JsonProcessingException notJson) {
             return MissingNode.getInstance();
         }
+    }
+
+    private static String withoutTrailingSlashes(String url) {
+        return url.replaceAll("/+$", "");
+    }
+
+    private static String basicAuthorization(String username, String password) {
+        return "Basic " + Base64.getEncoder().encodeToString((username + ":" + password).getBytes(UTF_8));
     }
 }
