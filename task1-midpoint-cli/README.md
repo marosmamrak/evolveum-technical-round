@@ -131,6 +131,12 @@ How the SOLID principles show:
   way strong mappings do. A value stored differently and a value midPoint recomputed are both shown;
   an unknown user gives exit 3, and nothing is updated.
 - `search` and `get` were also run against the demo, with read requests only (the demo is shared).
+- `update` could not be tried on the demo on a user of its own: creating any user there fails with
+  HTTP 400. The demo's *Default User Template* computes `fullName` with a Groovy-style script that
+  names no language, and in 4.11.0 "MEL replaced Groovy as the default scripting language". With
+  that template on the local midPoint, `update` works for users that have a `fullName` (all 34 demo
+  users do). Only removing `fullName` fails: midPoint rejects the whole change with HTTP 400, and the
+  CLI reports it with exit 1.
 - `update` was run against a local midPoint 4.11.0 in Docker (the same version and revision as the
   demo, from Evolveum's official docker-compose) on a test user created for it:
   - several attributes in one PATCH;

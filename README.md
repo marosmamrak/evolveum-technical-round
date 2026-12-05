@@ -25,7 +25,8 @@ java -jar target/mpuser.jar search leo  # prompts for the password (or set MIDPO
 
 ## Ground rules used while working on this
 
-- The midPoint live demo is shared with other people, so only read requests were sent to it. Changes
+- The midPoint live demo is shared with other people, so only read requests were sent to it, apart
+  from creating a throwaway test user, which the demo rejected (see task 1, Testing). Changes
   were tested on a local midPoint 4.11.0 (Evolveum's official Docker image, same version as the demo).
 - No wrong-password tests against `administrator` on the demo (3 failures lock the account for
   15 minutes for everyone); authentication errors are tested with a username that does not exist.
