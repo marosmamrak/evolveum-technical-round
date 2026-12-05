@@ -15,9 +15,9 @@ and alternatives are written down next to each solution so they can be discussed
 Requires Java 25+ (the current LTS) and Maven 3.9+.
 
 ```bash
-cd task1-midpoint-cli
-mvn verify                       # compile, run tests, build target/mpuser.jar
+mvn verify                       # tests + task1-midpoint-cli/target/mpuser.jar; works in either folder
 
+cd task1-midpoint-cli
 export MIDPOINT_URL=https://demo.evolveum.com/midpoint
 export MIDPOINT_USER=administrator
 java -jar target/mpuser.jar search leo  # prompts for the password (or set MIDPOINT_PASSWORD)
