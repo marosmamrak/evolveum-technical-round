@@ -29,9 +29,9 @@ $ mpuser search leo
 NAME             STATUS    E-MAIL                             FULL NAME
 borgia           enabled   cborgia@leonardo-workshop.org      Cesare Borgia
 donatello        disabled  donatello@leonardo-workshop.org    Donatello di Niccolo di Betto Bardi
-leo              enabled                                      Leo Zavich
 leonardo         enabled   leonardo@leonardo-workshop.org     Leonardo da Vinci
-...
+michelangelo     enabled   Michelangelo@leonardo-workshop.org Michelangelo di Lodovico Buonarroti Simoni
+raphael          enabled   raffaello@leonardo-workshop.org    Raffaello Sanzio da Urbino
 
 $ mpuser get Leonardo
 name                  leonardo
