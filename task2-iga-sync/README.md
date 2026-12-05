@@ -75,6 +75,12 @@ transaction committed late. That is one concrete reason why reconciliation is no
 **Deletes are tombstones.** Polling cannot see a row that no longer exists. A deletion therefore sets
 `status = deleted` and clears the personal columns, and the row is purged after a retention period.
 
+**Why it holds up.** A and B depend on the store's schema, an agreed and versioned contract, not on
+each other's API, so either IGA can be replaced, even by another vendor's product (dependency
+inversion). Each part has one job: A registers, B provisions, the store carries the data, and the
+connectors translate. A new consumer is one more connector to the store, and A and B do not change
+(single responsibility, open/closed).
+
 ## Cross-cutting concerns
 
 - **Ownership and loops:**
@@ -89,8 +95,9 @@ transaction committed late. That is one concrete reason why reconciliation is no
 - **Policies are evaluated once, where they belong:**
   - registration approval happens in A, before the row is written;
   - A sends facts (registrant type, organization, status), not roles. B derives birthright access from
-    them (in midPoint: object template, role autoassignment), so the role model, separation of duties
-    and their approvals stay in B.
+    them (in midPoint: object template, role autoassignment), so the role model and separation of
+    duties stay in B. Birthright access needs no approval, because the policy itself grants it; B's
+    approvals are for interactive requests, such as a manager asking for a role.
 - **No passwords in the store:** use SSO, or B sends an activation link.
 - **Security:** a least-privilege technical account per side, TLS, only the attributes B needs (GDPR),
   and an audit trail.
@@ -98,16 +105,6 @@ transaction committed late. That is one concrete reason why reconciliation is no
   it. The store absorbs registration peaks while B pulls at its own pace.
 - **Monitoring:** synchronization lag, errors per run, and differences repaired per reconciliation (a
   rising count means live synchronization is losing changes).
-
-## SOLID at the architecture level
-
-- **Single responsibility:** A registers, B provisions, the store carries the data, and the connectors
-  translate.
-- **Open/closed:** a new consumer adds a connector to the store. A and B do not change, as long as it
-  needs only the published columns.
-- **Dependency inversion:** A and B depend on the store's schema, an agreed and versioned contract, not
-  on each other's API. Either IGA can be replaced, even with another vendor's product, as long as the
-  new one keeps the schema.
 
 ## If B (or both) is midPoint 4.11
 

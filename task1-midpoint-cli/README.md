@@ -81,25 +81,25 @@ Three packages; dependencies point towards the domain package `user`:
 | `midpoint` | `MidpointUserDirectory` implements `UserDirectory` over REST: `UserQuery` (the search query: MQL filter and paging), `UserJson` (JSON ↔ `User`, item deltas), `MidpointRestClient` (HTTP, authentication, status codes) | `user`, Jackson |
 | `cli` | `MidpointCli` (options, credentials, wiring), `UserCommand` and one subclass per command, `UserDirectoryFactory`, `UserPrinter`, `ProblemReport`, `ExitCode` | `user`, picocli; `midpoint` only in `main` |
 
+The domain speaks midPoint's vocabulary on purpose (OID, `administrativeStatus`, `effectiveStatus`):
+the boundary hides the protocol (REST, JSON, MQL), not the vendor.
+
 How the SOLID principles show:
-- **Single responsibility:** one concern per class:
-  - `UserQuery`: the search query;
-  - `UserJson`: midPoint's JSON;
-  - `MidpointRestClient`: the HTTP exchange;
-  - `UserPrinter`: the output;
-  - `ExitCode`: the exit codes;
-  - `MidpointCli`: the composition root (options, credentials, wiring).
+- **Single responsibility:** each class has one reason to change: `UserQuery` when the search changes,
+  `UserJson` when midPoint's JSON changes, `MidpointRestClient` when the HTTP exchange changes,
+  `UserPrinter` when the output changes, and `MidpointCli` when the options or the wiring change.
 - **Open/closed:** a new command is a new `UserCommand` subclass plus one entry in `subcommands`. A new
   single-valued attribute is a new `UserAttribute` constant; the exhaustive `switch` in `UserJson` then
   fails to compile until the constant has its midPoint item path.
 - **Liskov substitution:** any `UserDirectory` that keeps the contract works with the commands. The
   contract: `get` throws `UserNotFound`, and an empty value removes the attribute. `UpdateCommandTest`
   substitutes an in-memory one.
-- **Interface segregation:** `UserDirectory` is a small role interface, not generic midPoint CRUD, and
-  `ProblemListener` has one method. Splitting `UserDirectory` per command would be over-engineering at
-  this size.
+- **Interface segregation:** `UserDirectory` offers only the three operations the commands use, not
+  generic midPoint CRUD, and `ProblemListener` has one method.
 - **Dependency inversion:** the commands depend on `UserDirectory`, never on REST, JSON or MQL; only
-  `main` chooses `MidpointUserDirectory`. HTTP 240 and 250 can come back from any call, including the
+  `main` chooses `MidpointUserDirectory`. The commands get it through `UserDirectoryFactory`, so the
+  directory and the password prompt are created only when a command runs (`--help` asks for nothing),
+  and a test passes an in-memory one. HTTP 240 and 250 can come back from any call, including the
   read-back search. They reach the CLI as a domain `Problem` through `ProblemListener`, which the CLI
   implements, so the commands' return types stay free of warnings.
 
